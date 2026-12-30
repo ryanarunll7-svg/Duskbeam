@@ -12,11 +12,15 @@ V vs_main(uint id : SV_VertexID)
 Texture2D<float> luma : register(t0);
 Texture2D<float2> chroma : register(t1);
 SamplerState smp : register(s0);
+cbuffer Colors : register(b0) // filled by Renderer::set_colors
+{
+	float y_scale, y_offset, c_offset, unused;
+	float red_v, green_v, green_u, blue_u;
+};
 
 float4 ps_main(V i) : SV_Target
 {
-	// BT.709, limited range
-	float y = 1.1644 * (luma.Sample(smp, i.uv) - 0.0627);
-	float2 c = chroma.Sample(smp, i.uv) - 0.5019;
-	return float4(y + 1.7927 * c.y, y - 0.2132 * c.x - 0.5329 * c.y, y + 2.1124 * c.x, 1);
+	float y = y_scale * (luma.Sample(smp, i.uv) - y_offset);
+	float2 c = chroma.Sample(smp, i.uv) - c_offset;
+	return float4(y + red_v * c.y, y - green_u * c.x - green_v * c.y, y + blue_u * c.x, 1);
 }

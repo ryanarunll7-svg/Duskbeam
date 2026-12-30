@@ -49,9 +49,9 @@ int main()
 	p.buttons = 0; CHECK(m.map(p, 6500, quit).buttons == 0);
 	p.buttons = PAD_VIEW | PAD_UP; CHECK(m.map(p, 6600, quit).touches[0].id == 1);
 
-	Config e; e.ps4 = true; e.bitrate = 15000; e.rest_on_quit = true; e.resolution = 540;
+	Config e; e.ps4 = true; e.bitrate = 15000; e.rest_on_quit = true; e.resolution = 540; e.show_stats = true;
 	Config f = Config::parse(e.serialize());
-	CHECK(f.ps4 && f.bitrate == 15000 && f.rest_on_quit && f.resolution == 540);
+	CHECK(f.ps4 && f.bitrate == 15000 && f.rest_on_quit && f.resolution == 540 && f.show_stats);
 	CHECK(Config::parse("bitrate=999999\n").bitrate == 0);
 
 	ChiakiConnectVideoProfile v;

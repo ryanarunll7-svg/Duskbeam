@@ -1,7 +1,7 @@
 # Chiaki-ng for Xbox Series S (Developer Mode)
 
 An unofficial, experimental UWP front end for the chiaki-ng protocol library.
-**Home network only, PS5 or PS4. It has not yet been built on Windows or run on an Xbox.**
+**Home network only, PS5 or PS4. It builds on Windows 10 and has been used on an Xbox Series S with a PS5.**
 
 ## 1a. Build it on a Windows 10/11 PC
 
@@ -41,8 +41,8 @@ Private repositories have a limited free allowance of Actions minutes, and Windo
 1. PS5: Settings > System > Remote Play, turn it on.
 2. Get your PSN account ID (base64, 12 characters) on the Mac with `scripts/psn-account-id.py`
    from the original chiaki-ng source (needs `python3` and `requests`; it asks you to sign in to Sony).
-3. In the app: **Find PS5**, enter **Account ID**, then on the PS5 choose Remote Play > Link Device,
-   and choose **Register** in the app and enter the 8-digit PIN.
+3. In the app, the large button on the home screen leads through the setup: **Search**, **Enter ID**, then on the PS5
+   choose Remote Play > Pair Device and use **Enter PIN** in the app for the 8-digit PIN.
 4. **Connect**.
 
 A USB keyboard works in the text fields. You can also create `chiaki.ini` on the Mac and upload it with the
@@ -72,15 +72,18 @@ and the log may contain network details, so do not post either publicly.
 Internet play through PSN, HDR, microphone, free touchpad movement, motion (Xbox pads have no gyro),
 adaptive triggers and DualSense haptics, software video decoding.
 
-## Also in the menu
+## Settings
 
-Console type (PS5/PS4), resolution (360p to 1080p), bitrate, rest mode on disconnect, and typing into the
-console's own on-screen keyboard. For a PS4, set Console to PS4 before registering and use
+Resolution (360p to 1080p), frame rate, video format, bitrate, stream statistics, rest mode on disconnect and console
+type (PS5/PS4). The app can also type into the console's own on-screen keyboard. For a PS4, set Console type to PS4
+before pairing and use
 Settings > Remote Play Connection Settings > Add Device on the console.
 
 ## If it is unstable
 
-Try 720p, 30 fps, H.264 and a wired network connection first, then raise one setting at a time.
+Turn on **Stream statistics** in Settings and try 720p with automatic bitrate first, then raise one setting at a time.
+On Wi-Fi, use the 5 GHz band for both consoles. When data is lost, the picture holds for a moment and then recovers;
+if that happens often, lower the bitrate. A wired connection for either console helps.
 
 ## Licence
 

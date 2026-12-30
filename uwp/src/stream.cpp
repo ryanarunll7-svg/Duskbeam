@@ -2,6 +2,26 @@
 #include <cstdlib>
 #include <cstring>
 #include <thread>
+#include <cstdarg>
+#include <cstdio>
+
+extern "C" {
+#include <libavutil/log.h>
+#include <libavutil/pixdesc.h>
+}
+
+static ChiakiLog *ffmpeg_log_target = nullptr;
+
+// Decoder errors help to tell a network problem from a decoding problem.
+static void ffmpeg_log(void *, int level, const char *format, va_list args)
+{
+	if(level > AV_LOG_ERROR || !ffmpeg_log_target)
+		return;
+	char line[512];
+	std::vsnprintf(line, sizeof(line), format, args);
+	line[std::strcspn(line, "\r\n")] = 0;
+	CHIAKI_LOGW(ffmpeg_log_target, "FFmpeg: %s", line);
+}
 
 bool Stream::start(const Config &config, Renderer &renderer, ChiakiLog *log, std::string &error)
 {
@@ -9,13 +29,18 @@ bool Stream::start(const Config &config, Renderer &renderer, ChiakiLog *log, std
 	uint8_t regist_key[16], rp_key[16];
 	if(config.host.empty() || !from_hex(config.regist_key, regist_key, 16) || !from_hex(config.rp_key, rp_key, 16))
 	{
-		error = "Set the console address and register first.";
+		error = "Find and pair your console first.";
 		return false;
 	}
 
 	connected = false; quit = false; pin_requested = false; frame_ready = false;
 	rumble_left = 0; rumble_right = 0;
 	keyboard_opened = false; keyboard_closed = false;
+	mbps = 0; loss_percent = 0; shown_fps = 0; dropped = 0;
+	described = false; frames_shown = 0; reports = 0; loss_sum = 0; loss_samples = 0;
+	stats_at = loss_at = std::chrono::steady_clock::now();
+	ffmpeg_log_target = log;
+	av_log_set_callback(ffmpeg_log);
 
 	const ChiakiCodec codec = config.hevc && !config.ps4 ? CHIAKI_CODEC_H265 : CHIAKI_CODEC_H264;
 	AVBufferRef *hw = renderer.create_hw_device();
@@ -28,7 +53,7 @@ bool Stream::start(const Config &config, Renderer &renderer, ChiakiLog *log, std
 	av_buffer_unref(&hw);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
-		error = "Could not start the hardware video decoder. Try the other codec.";
+		error = "Could not start the hardware video decoder. Try the other video format in Settings.";
 		return false;
 	}
 	chiaki_opus_decoder_init(&opus, log);
@@ -120,15 +145,45 @@ std::string Stream::keyboard_initial_text()
 
 void Stream::update_video(Renderer &renderer)
 {
-	if(!running || !frame_ready.exchange(false))
+	if(!running)
 		return;
-	int32_t lost = 0;
-	ChiakiFfmpegFrame frame = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
-	if(frame.frame)
+	if(frame_ready.exchange(false))
 	{
-		renderer.set_video_frame(frame.frame);
-		av_frame_free(&frame.frame);
+		int32_t lost = 0;
+		ChiakiFfmpegFrame frame = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
+		dropped += lost;
+		if(frame.frame)
+		{
+			if(!described)
+			{
+				const char *space = av_color_space_name(frame.frame->colorspace), *range = av_color_range_name(frame.frame->color_range);
+				CHIAKI_LOGI(decoder.log, "First picture: %dx%d, colours %s, range %s",
+						frame.frame->width, frame.frame->height, space ? space : "?", range ? range : "?");
+				described = true;
+			}
+			renderer.set_video_frame(frame.frame);
+			av_frame_free(&frame.frame);
+			frames_shown++;
+		}
 	}
+
+	const auto now = std::chrono::steady_clock::now();
+	if(now - loss_at >= std::chrono::milliseconds(200)) // the library measures loss at this interval
+	{
+		loss_at = now;
+		loss_sum += session.stream_connection.congestion_control.packet_loss;
+		loss_samples++;
+	}
+	const double elapsed = std::chrono::duration<double>(now - stats_at).count();
+	if(elapsed < 1)
+		return;
+	mbps = session.stream_connection.measured_bitrate;
+	loss_percent = loss_samples ? loss_sum / loss_samples * 100 : 0;
+	shown_fps = int(frames_shown / elapsed + 0.5);
+	stats_at = now;
+	frames_shown = 0; loss_sum = 0; loss_samples = 0;
+	if(described && ++reports % 10 == 0)
+		CHIAKI_LOGI(decoder.log, "Stream: %.1f Mbit/s, %d fps, %.1f%% lost, %d frames dropped", mbps, shown_fps, loss_percent, dropped);
 }
 
 std::string Stream::quit_message()
@@ -273,7 +328,7 @@ std::string Console::poll(Config &config)
 		cancel();
 		std::lock_guard<std::mutex> guard(mutex);
 		if(found_address.empty())
-			return "No console answered. Enter the address by hand.";
+			return "No console answered. Turn it on, or enter its address in Settings.";
 		config.host = found_address;
 		if(config.ps4 == found_ps5) // console type changed: old pairing no longer applies
 		{
@@ -289,13 +344,13 @@ std::string Console::poll(Config &config)
 		const bool ok = regist_result == 1;
 		cancel();
 		if(!ok)
-			return "Registration failed. Check the address, account ID and PIN.";
+			return "Pairing failed. Check the PIN, account ID and address.";
 		std::lock_guard<std::mutex> guard(mutex);
 		config.regist_key = to_hex(reinterpret_cast<const uint8_t *>(registered.rp_regist_key), sizeof(registered.rp_regist_key));
 		config.rp_key = to_hex(registered.rp_key, sizeof(registered.rp_key));
 		config.nickname.assign(registered.server_nickname,
 				strnlen(registered.server_nickname, sizeof(registered.server_nickname)));
-		return "Registered with " + config.nickname;
+		return "Paired with " + config.nickname;
 	}
 	return std::string();
 }

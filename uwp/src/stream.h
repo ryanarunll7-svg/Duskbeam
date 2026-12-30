@@ -26,6 +26,9 @@ public:
 	void send(ChiakiControllerState state) { if(running) chiaki_session_set_controller_state(&session, &state); }
 	void send_login_pin(const std::string &pin);
 	void update_video(Renderer &renderer);
+	// Updated about once a second
+	double mbps = 0, loss_percent = 0;
+	int shown_fps = 0, dropped = 0;
 	void rest_console();
 	void keyboard_submit(const std::string &text);
 	void keyboard_reject() { if(running) chiaki_session_keyboard_reject(&session); }
@@ -47,7 +50,11 @@ private:
 	ChiakiOpusDecoder opus{};
 	AudioOutput audio;
 	std::atomic<bool> frame_ready{false};
-	bool running = false;
+	bool running = false, described = false;
+	int frames_shown = 0, reports = 0;
+	double loss_sum = 0;
+	int loss_samples = 0;
+	std::chrono::steady_clock::time_point stats_at, loss_at;
 	std::mutex message_mutex;
 	std::string message, keyboard_text;
 };

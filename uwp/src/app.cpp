@@ -1,6 +1,7 @@
 #include "stream.h"
 #include "input.h"
 #include "startup_log.h"
+#include "ui.h"
 
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Activation.h>
@@ -15,6 +16,7 @@
 #include <winrt/Windows.UI.ViewManagement.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <thread>
 #include <filesystem>
@@ -31,10 +33,7 @@ using namespace winrt::Windows::UI::Core;
 
 namespace
 {
-const D2D1_COLOR_F WHITE = { 1, 1, 1, 1 }, GREY = { 0.65f, 0.65f, 0.7f, 1 }, BLUE = { 0.3f, 0.65f, 1, 1 };
-
 enum class Field { None, Host, Account, RegistPin, LoginPin, Keyboard };
-enum Item { ITEM_CONNECT, ITEM_FIND, ITEM_HOST, ITEM_ACCOUNT, ITEM_REGISTER, ITEM_WAKE, ITEM_RESOLUTION, ITEM_FPS, ITEM_CODEC, ITEM_CONSOLE, ITEM_BITRATE, ITEM_REST, ITEM_COUNT };
 
 struct Editor
 {
@@ -94,6 +93,39 @@ PadReading read_pad(const Gamepad &pad)
 	out.lx = float(r.LeftThumbstickX); out.ly = float(r.LeftThumbstickY);
 	out.rx = float(r.RightThumbstickX); out.ry = float(r.RightThumbstickY);
 	return out;
+}
+
+constexpr uint32_t DIRECTIONS = PAD_LEFT | PAD_RIGHT | PAD_UP | PAD_DOWN;
+
+// Menu directions from the D-pad or left stick, repeating while held.
+class Navigator
+{
+public:
+	uint32_t update(const PadReading &pad, uint64_t now)
+	{
+		uint32_t held = pad.buttons & DIRECTIONS;
+		if(!held && std::max(std::abs(pad.lx), std::abs(pad.ly)) > 0.6f)
+			held = std::abs(pad.lx) > std::abs(pad.ly) ? (pad.lx > 0 ? PAD_RIGHT : PAD_LEFT) : (pad.ly > 0 ? PAD_UP : PAD_DOWN);
+		const bool changed = held != last;
+		last = held;
+		if(!held || (!changed && now < repeat_at))
+			return 0;
+		repeat_at = now + (changed ? 400 : 90);
+		return held;
+	}
+
+private:
+	uint32_t last = 0;
+	uint64_t repeat_at = 0;
+};
+
+// The entry before or after current, wrapping around
+template<size_t N> int neighbour(const int (&values)[N], int current, int step)
+{
+	const auto at = std::find(std::begin(values), std::end(values), current);
+	if(at == std::end(values))
+		return values[0];
+	return values[(size_t(at - std::begin(values)) + N + step) % N];
 }
 }
 
@@ -212,7 +244,9 @@ private:
 		auto pads = Gamepad::Gamepads();
 		Gamepad pad = pads.Size() ? pads.GetAt(0) : Gamepad{ nullptr };
 		const PadReading reading = read_pad(pad);
-		const uint32_t pressed = reading.buttons & ~previous;
+		const uint64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+				std::chrono::steady_clock::now().time_since_epoch()).count();
+		const uint32_t pressed = (reading.buttons & ~previous & ~DIRECTIONS) | navigator.update(reading, now);
 		previous = reading.buttons;
 
 		const std::string result = console.poll(config);
@@ -256,8 +290,6 @@ private:
 		else if(stream.active())
 		{
 			bool quit = false;
-			const uint64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
-					std::chrono::steady_clock::now().time_since_epoch()).count();
 			ChiakiControllerState state = mapper.map(reading, now, quit);
 			if(quit)
 			{
@@ -288,7 +320,7 @@ private:
 			return;
 		}
 		stream.update_video(*renderer);
-		draw();
+		draw(now / 1000.0);
 	}
 
 	void leave_stream(const std::string &why)
@@ -310,69 +342,111 @@ private:
 		if(console.busy())
 		{
 			if(pressed & PAD_B) { console.cancel(); status = "Cancelled."; }
-			return;
 		}
-		if(pressed & PAD_UP) selected = (selected + ITEM_COUNT - 1) % ITEM_COUNT;
-		if(pressed & PAD_DOWN) selected = (selected + 1) % ITEM_COUNT;
+		else if(in_settings)
+			settings_menu(pressed);
+		else
+			home_menu(pressed);
+	}
+
+	void home_menu(uint32_t pressed)
+	{
+		if(pressed & PAD_UP && selected != HOME_MAIN) { tile = selected; selected = HOME_MAIN; }
+		else if(pressed & PAD_DOWN && selected == HOME_MAIN) selected = tile;
+		else if(pressed & PAD_LEFT && selected > HOME_FIND) selected--;
+		else if(pressed & PAD_RIGHT && selected != HOME_MAIN && selected < HOME_SETTINGS) selected++;
 		if(!(pressed & PAD_A))
 			return;
 		switch(selected)
 		{
-			case ITEM_CONNECT:
-			{
-				std::string error;
-				status = "Connecting...";
-				mapper.reset();
-				if(!stream.start(config, *renderer, &log, error))
-					status = error;
-				else if(!keep_awake_held) { if(!keep_awake) keep_awake = {}; keep_awake.RequestActive(); keep_awake_held = true; }
+			case HOME_MAIN:
+				switch(next_step(config))
+				{
+					case NextStep::Find: find(); break;
+					case NextStep::Account: edit_account(); break;
+					case NextStep::Pair: pair(); break;
+					case NextStep::Connect: connect(); break;
+				}
 				break;
-			}
-			case ITEM_FIND:
-				status = console.discover(&log) ? "Searching... (B cancels)" : "Network search failed.";
+			case HOME_FIND: find(); break;
+			case HOME_PAIR: pair(); break;
+			case HOME_WAKE:
+				status = !config.registered() ? "Pair your console first."
+						: console.wake(config, &log) ? "Wake-up sent. Give the console a few seconds, then connect." : "Could not send the wake-up.";
 				break;
-			case ITEM_HOST:
-				editor.open(Field::Host, config.host, "0123456789.", 15);
-				break;
-			case ITEM_ACCOUNT:
-				editor.open(Field::Account, config.account_id,
-						"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=", 12);
-				break;
-			case ITEM_REGISTER:
-			{
-				uint8_t id[8];
-				if(config.host.empty() || !decode_account_id(config.account_id, id))
-					status = "Set the address and a 12-character account ID first.";
-				else
-					editor.open(Field::RegistPin, "", "0123456789", 8);
-				break;
-			}
-			case ITEM_WAKE:
-				status = console.wake(config, &log) ? "Wake-up sent." : "Register first.";
-				break;
-			case ITEM_RESOLUTION:
-				config.resolution = config.resolution == 1080 ? 720 : config.resolution == 720 ? 540 : config.resolution == 540 ? 360 : 1080;
-				save();
-				break;
-			case ITEM_CONSOLE:
-				config.ps4 = !config.ps4;
-				config.regist_key.clear(); config.rp_key.clear(); config.nickname.clear();
-				status = "Console type changed. Register again.";
-				save();
-				break;
-			case ITEM_BITRATE:
-			{
-				static const int rates[] = { 0, 5000, 10000, 15000, 25000, 30000 };
-				const auto at = std::find(std::begin(rates), std::end(rates), config.bitrate);
-				config.bitrate = at == std::end(rates) || at + 1 == std::end(rates) ? 0 : at[1];
-				save();
-				break;
-			}
-			case ITEM_REST: config.rest_on_quit = !config.rest_on_quit; save(); break;
-			case ITEM_FPS: config.fps = config.fps == 60 ? 30 : 60; save(); break;
-			case ITEM_CODEC: config.hevc = !config.hevc; save(); break;
+			case HOME_SETTINGS: in_settings = true; status.clear(); break;
 			default: break;
 		}
+	}
+
+	void settings_menu(uint32_t pressed)
+	{
+		if(pressed & PAD_B) { in_settings = false; status.clear(); return; }
+		if(pressed & PAD_UP) setting = (setting + SET_COUNT - 1) % SET_COUNT;
+		if(pressed & PAD_DOWN) setting = (setting + 1) % SET_COUNT;
+		if(pressed & (PAD_UP | PAD_DOWN)) status.clear();
+		if(setting == SET_ADDRESS || setting == SET_ACCOUNT)
+		{
+			if(!(pressed & PAD_A)) return;
+			if(setting == SET_ACCOUNT) edit_account();
+			else editor.open(Field::Host, config.host, "0123456789.", 15);
+			return;
+		}
+		// The console type removes the pairing, so it only changes with A.
+		if(!(pressed & (setting == SET_CONSOLE ? PAD_A : PAD_A | PAD_LEFT | PAD_RIGHT)))
+			return;
+		const int step = pressed & PAD_LEFT ? -1 : 1;
+		static const int resolutions[] = { 360, 540, 720, 1080 };
+		static const int rates[] = { 0, 5000, 8000, 10000, 15000, 20000, 25000, 30000 };
+		switch(setting)
+		{
+			case SET_RESOLUTION: config.resolution = neighbour(resolutions, config.resolution, step); break;
+			case SET_FPS: config.fps = config.fps == 60 ? 30 : 60; break;
+			case SET_CODEC: if(!config.ps4) config.hevc = !config.hevc; break;
+			case SET_BITRATE: config.bitrate = neighbour(rates, config.bitrate, step); break;
+			case SET_STATS: config.show_stats = !config.show_stats; break;
+			case SET_REST: config.rest_on_quit = !config.rest_on_quit; break;
+			case SET_CONSOLE:
+				config.ps4 = !config.ps4;
+				config.regist_key.clear(); config.rp_key.clear(); config.nickname.clear();
+				status = "Console type changed. Pair again from the home screen.";
+				break;
+			default: break;
+		}
+		save();
+	}
+
+	void connect()
+	{
+		std::string error;
+		mapper.reset();
+		if(!stream.start(config, *renderer, &log, error))
+		{
+			status = error;
+			return;
+		}
+		status = "This can take a few seconds.";
+		wait_release = true; // the button that chose Connect is not meant for the game
+		if(!keep_awake_held) { if(!keep_awake) keep_awake = {}; keep_awake.RequestActive(); keep_awake_held = true; }
+	}
+
+	void find() { status = console.discover(&log) ? "Searching your network..." : "The network search could not start."; }
+
+	void edit_account()
+	{
+		editor.open(Field::Account, config.account_id,
+				"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=", 12);
+	}
+
+	void pair()
+	{
+		uint8_t id[8];
+		if(config.host.empty())
+			status = "Find your console first.";
+		else if(!decode_account_id(config.account_id, id))
+			status = "Add your 12-character account ID in Settings first.";
+		else
+			editor.open(Field::RegistPin, "", "0123456789", 8);
 	}
 
 	void edit(uint32_t pressed)
@@ -422,14 +496,21 @@ private:
 		editor.field = Field::None;
 		switch(field)
 		{
-			case Field::Host: config.host = editor.value; save(); break;
-			case Field::Account: config.account_id = editor.value; save(); break;
+			case Field::Host: config.host = editor.result(); save(); break;
+			case Field::Account:
+			{
+				uint8_t id[8];
+				config.account_id = editor.result();
+				status = decode_account_id(config.account_id, id) ? "Account ID saved." : "That does not look like a 12-character account ID.";
+				save();
+				break;
+			}
 			case Field::RegistPin:
 				if(editor.value.size() != 8)
 					status = "The PIN has 8 digits.";
 				else
 					status = console.regist(config, uint32_t(std::stoul(editor.value)), &log)
-							? "Registering... (B cancels)" : "Could not start registration.";
+							? "Pairing..." : "Pairing could not start.";
 				break;
 			case Field::LoginPin: stream.send_login_pin(editor.value); break;
 			case Field::Keyboard: stream.keyboard_submit(editor.result()); break;
@@ -437,45 +518,52 @@ private:
 		}
 	}
 
-	static std::wstring wide(const std::string &s) { return std::wstring(to_hstring(s)); }
-
-	void draw()
+	void draw(double seconds)
 	{
-		renderer->begin();
+		UiState ui;
+		ui.seconds = seconds;
+		ui.status = status;
+		ui.busy = console.busy();
 		if(editor.field != Field::None)
 		{
-			const wchar_t *title = editor.field == Field::Host ? L"Console IP address"
-					: editor.field == Field::Account ? L"PSN account ID (base64)"
-					: editor.field == Field::RegistPin ? L"8-digit PIN shown on the console"
-					: editor.field == Field::Keyboard ? L"Console keyboard" : L"Console login passcode";
-			renderer->text(160, 260, 48, title, WHITE);
-			std::string shown = editor.value;
-			shown.insert(editor.cursor + 1, "]");
-			shown.insert(editor.cursor, "[");
-			renderer->text(160, 380, shown.size() > 30 ? 36.0f : 72.0f, wide(shown), BLUE);
-			renderer->text(160, 560, 30, L"D-pad up/down: change   left/right: move or add   X: delete   A: save   B: cancel", GREY);
+			ui.screen = Screen::Edit;
+			ui.edit.value = editor.value;
+			ui.edit.cursor = editor.cursor;
+			ui.edit.max = editor.max;
+			ui.edit.placeholder = editor.untouched_empty;
+			switch(editor.field)
+			{
+				case Field::Host:
+					ui.edit.title = L"Console address"; ui.edit.help = L"The IPv4 address from the console's network settings."; break;
+				case Field::Account:
+					ui.edit.title = L"Account ID"; ui.edit.help = L"The 12-character ID for the account you use on the console. Capital letters matter."; break;
+				case Field::RegistPin:
+					ui.edit.title = L"Enter the PIN"; ui.edit.help = L"On the console, open Settings > System > Remote Play > Pair Device."; break;
+				case Field::Keyboard:
+					ui.edit.title = L"Console keyboard"; ui.edit.help = L"The console is asking for text."; break;
+				default:
+					ui.edit.title = L"Login passcode"; ui.edit.help = L"The console is asking for your 4-digit passcode."; break;
+			}
 		}
-		else if(!stream.active())
+		else if(stream.active())
 		{
-			renderer->text(160, 80, 56, L"Chiaki-ng for Xbox", WHITE);
-			const std::string items[ITEM_COUNT] = {
-				"Connect", "Find console on this network",
-				"Address: " + config.host, "Account ID: " + config.account_id,
-				config.registered() ? "Register again (registered: " + config.nickname + ")" : "Register",
-				"Wake console", "Resolution: " + std::to_string(config.resolution) + "p",
-				"Frame rate: " + std::to_string(config.fps), std::string("Codec: ") + (config.ps4 ? "H.264 (PS4)" : config.hevc ? "HEVC" : "H.264"),
-				std::string("Console: ") + (config.ps4 ? "PS4" : "PS5"),
-				"Bitrate: " + (config.bitrate ? std::to_string(config.bitrate / 1000) + " Mbit/s" : std::string("automatic")),
-				std::string("Rest mode on disconnect: ") + (config.rest_on_quit ? "on" : "off"),
-			};
-			for(int i = 0; i < ITEM_COUNT; i++)
-				renderer->text(160, 170.0f + i * 55, 34, wide((i == selected ? "> " : "   ") + items[i]), i == selected ? BLUE : WHITE);
-			renderer->text(160, 870, 32, wide(status), GREY);
-			renderer->text(160, 960, 24, L"In a stream: View = touchpad, View+D-pad = swipe, View+Menu = PS, View+LB = Create, hold View+Menu+LB+RB to disconnect", GREY);
+			ui.has_video = renderer->has_video();
+			ui.screen = ui.has_video ? Screen::Stream : Screen::Connecting;
+			ui.stats = { stream.mbps, stream.loss_percent, stream.shown_fps, stream.dropped };
+			if(stream.connected)
+				ui.status = "Connected. Waiting for the picture...";
+			if(ui.has_video && !config.show_stats)
+			{
+				renderer->render(nullptr); // nothing on top of the game
+				return;
+			}
 		}
-		else if(!renderer->has_video())
-			renderer->text(160, 500, 48, stream.connected ? L"Connected, waiting for video..." : L"Connecting...", WHITE);
-		renderer->end();
+		else
+		{
+			ui.screen = in_settings ? Screen::Settings : Screen::Home;
+			ui.selected = in_settings ? setting : selected;
+		}
+		renderer->render([&](Canvas &canvas) { draw_ui(canvas, ui, config); });
 	}
 
 	std::unique_ptr<Renderer> renderer;
@@ -488,12 +576,14 @@ private:
 	std::filesystem::path folder;
 	std::ofstream log_file;
 	std::mutex log_mutex;
-	std::string status = "Start with: Find console, set Account ID, then Register.";
+	std::string status = "Welcome.";
 	Windows::System::Display::DisplayRequest keep_awake{ nullptr }; // created on first use, once there is a window
 	bool keep_awake_held = false, closed = false, visible = true, wait_release = false;
 	int failures = 0;
 	uint32_t previous = 0;
-	int selected = 0;
+	Navigator navigator;
+	bool in_settings = false;
+	int selected = HOME_MAIN, tile = HOME_FIND, setting = 0;
 };
 
 int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)

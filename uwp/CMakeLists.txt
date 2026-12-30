@@ -105,6 +105,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
       VERBATIM)
   endforeach()
   add_executable(ChiakiXbox WIN32 src/app.cpp src/renderer.cpp src/audio.cpp src/stream.cpp
+    src/canvas.cpp src/ui.cpp
     "${GEN}/vs_main.h" "${GEN}/ps_main.h")
   target_link_libraries(ChiakiXbox PRIVATE app_logic windowsapp d3d11 dxgi d2d1 dwrite xaudio2)
   target_compile_options(ChiakiXbox PRIVATE /EHsc /bigobj)

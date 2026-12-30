@@ -58,7 +58,8 @@ std::string Config::serialize() const
 	o << "host=" << host << "\naccount_id=" << account_id << "\nregist_key=" << regist_key
 	  << "\nrp_key=" << rp_key << "\nnickname=" << nickname << "\nresolution=" << resolution
 	  << "\nfps=" << fps << "\nhevc=" << (hevc ? 1 : 0) << "\nps4=" << (ps4 ? 1 : 0)
-	  << "\nbitrate=" << bitrate << "\nrest_on_quit=" << (rest_on_quit ? 1 : 0) << "\n";
+	  << "\nbitrate=" << bitrate << "\nrest_on_quit=" << (rest_on_quit ? 1 : 0)
+	  << "\nshow_stats=" << (show_stats ? 1 : 0) << "\n";
 	return o.str();
 }
 
@@ -87,6 +88,7 @@ Config Config::parse(const std::string &text)
 		else if(k == "hevc") c.hevc = v == "1";
 		else if(k == "ps4") c.ps4 = v == "1";
 		else if(k == "rest_on_quit") c.rest_on_quit = v == "1";
+		else if(k == "show_stats") c.show_stats = v == "1";
 		else if(k == "bitrate")
 		{
 			// hand-edited values outside a sane range fall back to automatic

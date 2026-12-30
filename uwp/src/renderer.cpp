@@ -72,6 +72,9 @@ void Renderer::init(::IUnknown *core_window, unsigned w, unsigned h)
 	sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
 	sd.MaxLOD = D3D11_FLOAT32_MAX;
 	check_hresult(device->CreateSamplerState(&sd, sampler.put()));
+	const CD3D11_BUFFER_DESC cb(sizeof(float) * 8, D3D11_BIND_CONSTANT_BUFFER);
+	check_hresult(device->CreateBuffer(&cb, nullptr, colors.put()));
+	canvas.init(d2d.get(), dwrite.get());
 }
 
 AVBufferRef *Renderer::create_hw_device() const
@@ -98,9 +101,29 @@ AVBufferRef *Renderer::create_hw_device() const
 void Renderer::lock() { if(lock_fn) lock_fn(lock_ctx); }
 void Renderer::unlock() { if(unlock_fn) unlock_fn(lock_ctx); }
 
+// Follow what the stream says about its colours. Without that information, assume HD video (BT.709, limited range).
+void Renderer::set_colors(const AVFrame *frame)
+{
+	if(frame->colorspace == color_space && frame->color_range == color_range)
+		return;
+	color_space = frame->colorspace;
+	color_range = frame->color_range;
+	float kr = 0.2126f, kb = 0.0722f;
+	if(color_space == AVCOL_SPC_BT470BG || color_space == AVCOL_SPC_SMPTE170M) { kr = 0.299f; kb = 0.114f; }
+	else if(color_space == AVCOL_SPC_BT2020_NCL) { kr = 0.2627f; kb = 0.0593f; }
+	const bool full = color_range == AVCOL_RANGE_JPEG;
+	const float kg = 1 - kr - kb, scale = full ? 1.0f : 255.0f / 224;
+	const float values[8] = {
+		full ? 1.0f : 255.0f / 219, full ? 0.0f : 16.0f / 255, 128.0f / 255, 0,
+		scale * 2 * (1 - kr), scale * 2 * (1 - kr) * kr / kg, scale * 2 * (1 - kb) * kb / kg, scale * 2 * (1 - kb),
+	};
+	context->UpdateSubresource(colors.get(), 0, nullptr, values, 0, 0);
+}
+
 void Renderer::set_video_frame(AVFrame *frame)
 {
-	if(!frame || frame->format != AV_PIX_FMT_D3D11)
+	if(!frame || frame->format != AV_PIX_FMT_D3D11 || !frame->hw_frames_ctx
+			|| reinterpret_cast<AVHWFramesContext *>(frame->hw_frames_ctx->data)->sw_format != AV_PIX_FMT_NV12)
 		return;
 	auto *source = reinterpret_cast<ID3D11Texture2D *>(frame->data[0]);
 	const UINT slice = static_cast<UINT>(reinterpret_cast<intptr_t>(frame->data[1]));
@@ -129,6 +152,7 @@ void Renderer::set_video_frame(AVFrame *frame)
 	}
 	const D3D11_BOX box = { 0, 0, 0, w, h, 1 };
 	lock();
+	set_colors(frame);
 	context->CopySubresourceRegion(video.get(), 0, 0, 0, 0, source, slice, &box);
 	unlock();
 }
@@ -151,37 +175,34 @@ void Renderer::draw_video()
 	context->PSSetShaderResources(0, 2, views);
 	ID3D11SamplerState *s = sampler.get();
 	context->PSSetSamplers(0, 1, &s);
+	ID3D11Buffer *cb = colors.get();
+	context->PSSetConstantBuffers(0, 1, &cb);
 	context->Draw(3, 0);
 }
 
-void Renderer::begin()
+void Renderer::render(const std::function<void(Canvas &)> &ui)
 {
-	lock();
-	ID3D11RenderTargetView *rtv = target.get();
-	context->OMSetRenderTargets(1, &rtv, nullptr);
-	const float background[] = { 0.02f, 0.02f, 0.05f, 1.0f };
-	context->ClearRenderTargetView(target.get(), background);
-	if(video_width)
-		draw_video();
-	d2d->BeginDraw();
-	d2d->SetTransform(D2D1::Matrix3x2F::Scale(width / 1920.0f, height / 1080.0f));
-}
-
-void Renderer::text(float x, float y, float size, const std::wstring &s, D2D1_COLOR_F color)
-{
-	winrt::com_ptr<IDWriteTextFormat> format;
-	check_hresult(dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-			DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", format.put()));
-	winrt::com_ptr<ID2D1SolidColorBrush> brush;
-	check_hresult(d2d->CreateSolidColorBrush(color, brush.put()));
-	d2d->DrawText(s.c_str(), static_cast<UINT32>(s.size()), format.get(),
-			D2D1::RectF(x, y, 1840.0f, 1060.0f), brush.get());
-}
-
-void Renderer::end()
-{
-	const HRESULT hr = d2d->EndDraw();
-	unlock();
-	check_hresult(hr);
+	{
+		// Released even when drawing fails: the decoder needs this lock to be able to stop.
+		struct Guard
+		{
+			Renderer &r;
+			explicit Guard(Renderer &renderer) : r(renderer) { r.lock(); }
+			~Guard() { r.unlock(); }
+		} guard(*this);
+		ID3D11RenderTargetView *rtv = target.get();
+		context->OMSetRenderTargets(1, &rtv, nullptr);
+		const float black[] = { 0, 0, 0, 1 };
+		context->ClearRenderTargetView(target.get(), black);
+		if(video_width)
+			draw_video();
+		if(ui)
+		{
+			d2d->BeginDraw();
+			d2d->SetTransform(D2D1::Matrix3x2F::Scale(width / 1920.0f, height / 1080.0f));
+			ui(canvas);
+			check_hresult(d2d->EndDraw());
+		}
+	}
 	check_hresult(swapchain->Present(1, 0));
 }

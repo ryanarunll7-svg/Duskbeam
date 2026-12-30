@@ -8,7 +8,7 @@
 
 // While waiting for a requested IDR frame, request it again this often, in case the request
 // or the IDR frame itself was lost; otherwise the picture would stay frozen
-#define VIDEO_IDR_RETRY_INTERVAL_MS 1000
+#define VIDEO_IDR_RETRY_INTERVAL_MS 300 // the picture stands still until then, so do not wait long
 
 static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *video_receiver);
 
@@ -170,6 +170,8 @@ CHIAKI_EXPORT void chiaki_video_receiver_av_packet(ChiakiVideoReceiver *video_re
 		CHIAKI_LOGI(video_receiver->log, "Switched to profile %d, resolution: %ux%u", video_receiver->profile_cur, profile->width, profile->height);
 		if(video_receiver->session->video_sample_cb)
 			video_receiver->session->video_sample_cb(profile->header, profile->header_sz, 0, false, video_receiver->session->video_sample_cb_user);
+		// frames decoded with the previous profile cannot be used as references any more
+		memset(video_receiver->reference_frames, -1, sizeof(video_receiver->reference_frames));
 		if(!chiaki_bitstream_header(&video_receiver->bitstream, profile->header, profile->header_sz))
 			CHIAKI_LOGW(video_receiver->log, "Failed to parse video header");
 	}
@@ -217,6 +219,23 @@ CHIAKI_EXPORT void chiaki_video_receiver_av_packet(ChiakiVideoReceiver *video_re
 		if(err != CHIAKI_ERR_SUCCESS)
 			CHIAKI_LOGW(video_receiver->log, "Video receiver could not flush frame.");
 	}
+}
+
+/**
+ * Ask for a full (IDR) frame and skip everything that depends on damaged frames until it arrives.
+ */
+static void video_receiver_wait_for_idr(ChiakiVideoReceiver *video_receiver, const char *reason)
+{
+	if(!video_receiver->session->connect_info.enable_idr_on_fec_failure || chiaki_video_receiver_get_waiting_for_idr(video_receiver))
+		return;
+	ChiakiErrorCode err = stream_connection_send_idr_request(&video_receiver->session->stream_connection);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		CHIAKI_LOGW(video_receiver->log, "%s and IDR request could not be sent: %s", reason, chiaki_error_string(err));
+		return;
+	}
+	chiaki_video_receiver_set_waiting_for_idr(video_receiver, true);
+	CHIAKI_LOGI(video_receiver->log, "%s, waiting for IDR frame", reason);
 }
 
 static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *video_receiver)
@@ -299,7 +318,9 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 			ChiakiSeqNum16 ref_frame_index = video_receiver->frame_index_cur - slice.reference_frame - 1;
 			if(slice.reference_frame != 0xff && !have_ref_frame(video_receiver, ref_frame_index))
 			{
-				for(unsigned i=slice.reference_frame+1; i<16; i++)
+				// Pointing the frame at another reference keeps the picture moving but smears it,
+				// so only do that when a clean frame cannot be requested.
+				for(unsigned i=slice.reference_frame+1; i<16 && !video_receiver->session->connect_info.enable_idr_on_fec_failure; i++)
 				{
 					ChiakiSeqNum16 ref_frame_index_new = video_receiver->frame_index_cur - i - 1;
 					if(have_ref_frame(video_receiver, ref_frame_index_new))
@@ -320,6 +341,7 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 					video_receiver->frames_lost_total++;
 					chiaki_mutex_unlock(&video_receiver->frames_lost_mutex);
 					CHIAKI_LOGW(video_receiver->log, "Missing reference frame %d for decoding frame %d", (int)ref_frame_index, (int)video_receiver->frame_index_cur);
+					video_receiver_wait_for_idr(video_receiver, "Missing reference");
 				}
 			}
 		}
@@ -335,6 +357,7 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 		{
 			succ = false;
 			CHIAKI_LOGW(video_receiver->log, "Video callback did not process frame successfully.");
+			video_receiver_wait_for_idr(video_receiver, "Decoding failed");
 		}
 		else
 		{

@@ -15,6 +15,7 @@ struct Config
 	bool ps4 = false;
 	int bitrate = 0;         // kbit/s, 0 = preset for the resolution
 	bool rest_on_quit = false;
+	bool show_stats = false; // stream statistics overlay
 
 	bool registered() const;
 	std::string serialize() const;
