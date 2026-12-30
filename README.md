@@ -1,6 +1,10 @@
-# Chiaki-ng for Xbox Series S (Developer Mode)
+<img src="uwp/assets/Square150x150Logo.png" width="96" alt="Duskbeam logo">
 
-An unofficial, experimental UWP front end for the chiaki-ng protocol library.
+# Duskbeam
+
+Play your PS5 or PS4 on an Xbox Series S in Developer Mode. Duskbeam is an unofficial, experimental app built on the
+[chiaki-ng](https://github.com/streetpea/chiaki-ng) protocol library. It is not affiliated with or endorsed by Sony,
+Microsoft or the chiaki-ng project.
 **Home network only, PS5 or PS4. It builds on Windows 10 and has been used on an Xbox Series S with a PS5.**
 
 ## 1a. Build it on a Windows 10/11 PC
@@ -32,7 +36,7 @@ Private repositories have a limited free allowance of Actions minutes, and Windo
 1. Put the Series S in Developer Mode (needs a Microsoft developer account; follow Microsoft's activation steps).
 2. In Dev Home, enable remote access, set a username and password, and open the shown `https://<xbox-ip>:11443`
    address in a browser on the Mac (accept the certificate warning for your own console).
-3. **Add** an app: choose the `.msix`, then add `Microsoft.VCLibs.x64.14.00.appx` as its dependency.
+3. **Add** an app: choose the `Duskbeam_….msix`, then add `Microsoft.VCLibs.x64.14.00.appx` as its dependency.
 4. In Dev Home, highlight the app, press View, and set its **type to Game**. The default "App" type gets
    fewer resources and may not decode 1080p60.
 

@@ -36,18 +36,24 @@ void background(Canvas &c)
 	c.glow(150, 1100, 800, { 0.05f, 0.55f, 0.32f, 0.20f });
 }
 
-// Placeholder mark: a screen on a stand.
+// The Duskbeam logo, on the same 132-unit grid as assets/make-logos.ps1: half a sun above a widening beam.
 void mark(Canvas &c, float x, float y)
 {
-	c.fill_gradient({ x, y, x + 64, y + 64 }, 18, BLUE, GREEN);
-	c.fill({ x + 14, y + 19, x + 50, y + 41 }, 5, WHITE);
-	c.fill({ x + 25, y + 45, x + 39, y + 49 }, 2, WHITE);
+	constexpr D2D1_COLOR_F NIGHT = { 0.106f, 0.106f, 0.227f, 1 };
+	constexpr float U = 72.0f / 132;
+	const auto box = [&](float l, float t, float r, float b) { return D2D1_RECT_F{ x + l * U, y + t * U, x + r * U, y + b * U }; };
+	c.fill(box(0, 0, 132, 132), 16, NIGHT);
+	c.circle(x + 66 * U, y + 62 * U, 28 * U, { 1.0f, 0.702f, 0.278f, 1 });
+	c.fill(box(34, 62, 98, 94), 0, NIGHT); // hides the lower half of the sun
+	c.fill(box(38, 70, 94, 77), 3.5f * U, { 1.0f, 0.541f, 0.357f, 1 });
+	c.fill(box(30, 83, 102, 90), 3.5f * U, { 0.910f, 0.380f, 0.549f, 1 });
+	c.fill(box(22, 96, 110, 103), 3.5f * U, { 0.557f, 0.357f, 0.839f, 1 });
 }
 
 void header(Canvas &c, const wchar_t *title, const Config &config)
 {
-	mark(c, LEFT, 64);
-	c.text({ LEFT + 88, 56, 1200, 136 }, 44, title, WHITE, Align::Left, true);
+	mark(c, LEFT, 60);
+	c.text({ LEFT + 96, 56, 1200, 136 }, 44, title, WHITE, Align::Left, true);
 	const bool paired = config.registered();
 	const std::wstring label = paired ? console_name(config) + L" paired" : L"No console paired";
 	const float width = std::min(520.0f, c.text_width(26, label) + 84);

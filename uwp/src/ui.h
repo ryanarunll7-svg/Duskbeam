@@ -4,7 +4,7 @@
 #include "config.h"
 #include <string>
 
-inline constexpr wchar_t APP_NAME[] = L"Chiaki-ng for Xbox"; // the name shown on screen
+inline constexpr wchar_t APP_NAME[] = L"Duskbeam"; // the name shown on screen
 
 enum class Screen { Home, Settings, Edit, Connecting, Stream };
 

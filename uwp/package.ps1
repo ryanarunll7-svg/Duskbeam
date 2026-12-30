@@ -20,7 +20,18 @@ Copy-Item "$PSScriptRoot\assets\*.png" "$layout\Assets"
 (Get-Content "$PSScriptRoot\Package.appxmanifest" -Raw).Replace("@VERSION@", $Version) |
   Set-Content "$layout\AppxManifest.xml" -Encoding utf8
 
-$msix = Join-Path $OutDir "ChiakiXbox_${Version}_x64.msix"
+# The resource index lets the console pick the sharper .scale-200 and .scale-400 images.
+$priConfig = Join-Path $BuildDir "priconfig.xml"
+& "$($bin.FullName)\x64\makepri.exe" createconfig /cf $priConfig /dq en-US /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "makepri createconfig failed" }
+$pri = [xml](Get-Content $priConfig -Raw)
+$split = $pri.SelectSingleNode("/resources/packaging")
+if ($split) { $null = $pri.resources.RemoveChild($split) } # keep every size in this one package
+$pri.Save($priConfig)
+& "$($bin.FullName)\x64\makepri.exe" new /pr $layout /cf $priConfig /mn "$layout\AppxManifest.xml" /of "$layout\resources.pri" /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "makepri failed" }
+
+$msix = Join-Path $OutDir "Duskbeam_${Version}_x64.msix"
 & "$($bin.FullName)\x64\makeappx.exe" pack /o /d $layout /p $msix
 if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
 
