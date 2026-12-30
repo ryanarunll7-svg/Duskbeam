@@ -1,0 +1,10 @@
+{
+  "name": "chiaki-xbox",
+  "version": "1.10.1",
+  "builtin-baseline": "aa9dfb73181a77c46d9e034856451a8da0ea1868",
+  "dependencies": [
+    "openssl",
+    "opus",
+    { "name": "ffmpeg", "default-features": false, "features": [ "avcodec" ] }
+  ]
+}

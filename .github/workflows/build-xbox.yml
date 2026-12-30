@@ -1,0 +1,82 @@
+name: Build Xbox package
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ["lib/**", "uwp/**", "third-party/**", ".github/workflows/build-xbox.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  portable-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev libavcodec-dev libavutil-dev ninja-build
+      - run: python3 -m venv .venv && .venv/bin/pip install protobuf grpcio-tools setuptools
+      - run: cmake -S uwp -B build -G Ninja -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+
+  xbox-package:
+    needs: portable-tests
+    # windows-2022 has Visual Studio 2022 with the UWP C++ workload
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      VCPKG_DIR: C:\vcpkg-pinned
+      VCPKG_DEFAULT_BINARY_CACHE: C:\vcpkg-cache
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install protobuf grpcio-tools setuptools
+      - uses: actions/cache/restore@v6
+        with:
+          path: C:\vcpkg-cache
+          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json') }}-${{ github.run_id }}
+          restore-keys: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json') }}-
+      - name: Set up vcpkg at the pinned baseline
+        shell: pwsh
+        run: |
+          $baseline = (Get-Content uwp/vcpkg.json | ConvertFrom-Json).'builtin-baseline'
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          git clone https://github.com/microsoft/vcpkg $env:VCPKG_DIR
+          git -C $env:VCPKG_DIR checkout $baseline
+          & "$env:VCPKG_DIR\bootstrap-vcpkg.bat" -disableMetrics
+      - name: Configure (downloads and builds OpenSSL, Opus, FFmpeg)
+        shell: pwsh
+        run: |
+          cmake -S uwp -B build -G "Visual Studio 17 2022" -A x64 -T ClangCL `
+            -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION="10.0.26100.0" `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_DIR\scripts\buildsystems\vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-uwp `
+            -DPython3_EXECUTABLE="$((Get-Command python).Source)"
+      # Saved even if compiling fails later, so a retry does not rebuild FFmpeg.
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: C:\vcpkg-cache
+          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      # ClangCL: upstream C code uses variable-length arrays, which MSVC cl.exe rejects.
+      - name: Compile
+        run: cmake --build build --config Release --parallel
+      - name: Package and sign
+        shell: pwsh
+        run: ./uwp/package.ps1 -BuildDir build -OutDir dist -Version "1.10.${{ github.run_number }}.0"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ChiakiXbox-package
+          path: dist/*
+          if-no-files-found: error
+      - name: Keep dependency logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-logs
+          path: |
+            build/vcpkg-manifest-install.log
+            ${{ env.VCPKG_DIR }}/buildtrees/**/*.log
+          if-no-files-found: ignore

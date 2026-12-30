@@ -1,0 +1,26 @@
+#pragma once
+#include <cstdint>
+#include <string>
+
+struct Config
+{
+	std::string host;        // PS5 IPv4 address
+	std::string account_id;  // base64 PSN account ID (8 bytes decoded)
+	std::string regist_key;  // hex, 32 chars; filled by registration
+	std::string rp_key;      // hex, 32 chars; filled by registration
+	std::string nickname;
+	int resolution = 1080;   // 360, 540, 720 or 1080
+	int fps = 60;            // 30 or 60
+	bool hevc = false;       // H.264 is the safer first-run default
+	bool ps4 = false;
+	int bitrate = 0;         // kbit/s, 0 = preset for the resolution
+	bool rest_on_quit = false;
+
+	bool registered() const;
+	std::string serialize() const;
+	static Config parse(const std::string &text);
+};
+
+std::string to_hex(const uint8_t *data, size_t size);
+bool from_hex(const std::string &hex, uint8_t *out, size_t size);
+bool decode_account_id(const std::string &b64, uint8_t out[8]);
