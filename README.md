@@ -3,7 +3,14 @@
 An unofficial, experimental UWP front end for the chiaki-ng protocol library.
 **Home network only, PS5 or PS4. It has not yet been built on Windows or run on an Xbox.**
 
-## 1. Build it (from a Mac)
+## 1a. Build it on a Windows 10/11 PC
+
+Download `BUILD-ON-WINDOWS.cmd` and double-click it. It needs 64-bit Windows and about 40 GB free on C:, installs
+Microsoft's free Visual Studio 2022 Build Tools, and keeps everything else in `C:\ChiakiBuild`.
+The finished package appears in a `ChiakiXbox` folder on the desktop. Run the same file again to retry or update.
+
+## 1b. Or build it with GitHub Actions
+
 
 1. Create an empty repository on github.com (private is fine).
 2. In Terminal, inside this folder:
