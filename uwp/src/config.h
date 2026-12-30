@@ -11,7 +11,7 @@ struct Config
 	std::string nickname;
 	int resolution = 1080;   // 360, 540, 720 or 1080
 	int fps = 60;            // 30 or 60
-	bool hevc = false;       // H.264 is the safer first-run default
+	bool hevc = true;        // better picture for the same bitrate; a PS4 always uses H.264
 	bool ps4 = false;
 	int bitrate = 0;         // kbit/s, 0 = preset for the resolution
 	bool rest_on_quit = false;

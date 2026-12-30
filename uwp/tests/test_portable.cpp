@@ -17,7 +17,7 @@ int main()
 	c.regist_key = std::string(32, 'a'); c.rp_key = std::string(32, '0');
 	Config d = Config::parse("\xef\xbb\xbf" + c.serialize());
 	CHECK(d.host == c.host && d.resolution == 720 && d.hevc && d.registered());
-	CHECK(!Config().registered());
+	CHECK(!Config().registered() && Config().hevc && !Config::parse("hevc=0\n").hevc);
 	uint8_t id[8];
 	CHECK(decode_account_id(c.account_id, id) && id[0] == 1 && id[7] == 8);
 	CHECK(!decode_account_id("nonsense", id));

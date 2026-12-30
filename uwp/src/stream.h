@@ -41,6 +41,7 @@ public:
 
 private:
 	static void on_event(ChiakiEvent *event, void *user);
+	static bool on_sample(uint8_t *buf, size_t size, int32_t frames_lost, bool recovered, void *user);
 	static void on_frame(ChiakiFfmpegDecoder *decoder, void *user);
 	static void on_audio_settings(uint32_t channels, uint32_t rate, void *user);
 	static void on_audio(int16_t *pcm, size_t samples, void *user);
@@ -52,6 +53,7 @@ private:
 	std::atomic<bool> frame_ready{false};
 	bool running = false, described = false;
 	int frames_shown = 0, reports = 0;
+	int most_slices = 0; // only used by the network thread while streaming
 	double loss_sum = 0;
 	int loss_samples = 0;
 	std::chrono::steady_clock::time_point stats_at, loss_at;

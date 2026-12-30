@@ -188,7 +188,7 @@ void settings(Canvas &c, const UiState &s, const Config &config)
 	const Row rows[SET_COUNT] = {
 		{ L"Resolution", std::to_wstring(config.resolution) + L"p", L"720p is the most reliable over Wi-Fi. Use 1080p when the picture stays clean at 720p.", true },
 		{ L"Frame rate", std::to_wstring(config.fps) + L" fps", L"60 fps feels smoother and more responsive. 30 fps needs less from your network.", true },
-		{ L"Video format", codec_name(config), L"HEVC gives a better picture for the same bitrate. H.264 is the safe choice. PS4 always uses H.264.", true },
+		{ L"Video format", codec_name(config), L"HEVC is recommended for PS5: it gives a better picture for the same bitrate. PS4 always uses H.264.", true },
 		{ L"Bitrate", bitrate_name(config), L"Automatic suits most networks. Higher looks sharper but needs a strong connection. If the picture breaks up, lower this first.", true },
 		{ L"Stream statistics", config.show_stats ? L"On" : L"Off", L"Shows speed, frame rate and lost data in a corner while you play. Useful for finding the best settings.", true },
 		{ L"Rest mode on disconnect", config.rest_on_quit ? L"On" : L"Off", L"Puts the console into rest mode when you disconnect.", true },

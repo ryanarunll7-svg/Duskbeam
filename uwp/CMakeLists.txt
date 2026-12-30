@@ -1,6 +1,21 @@
 cmake_minimum_required(VERSION 3.24)
 # Must be set before project(), where vcpkg installs the libraries.
 set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/triplets")
+if(CMAKE_TOOLCHAIN_FILE MATCHES "vcpkg\\.cmake$")
+  # FFmpeg's hardware H.264 decoding ignores all but the first 32 slices of a picture, which leaves the bottom
+  # green. Use vcpkg's own FFmpeg recipe with one more patch that raises the limit.
+  get_filename_component(VCPKG_FFMPEG "${CMAKE_TOOLCHAIN_FILE}/../../../ports/ffmpeg" ABSOLUTE)
+  set(FFMPEG_PORT "${CMAKE_BINARY_DIR}/ports/ffmpeg")
+  file(COPY "${VCPKG_FFMPEG}" "${CMAKE_CURRENT_SOURCE_DIR}/patches/ffmpeg-more-h264-slices.patch" DESTINATION "${CMAKE_BINARY_DIR}/ports")
+  file(RENAME "${CMAKE_BINARY_DIR}/ports/ffmpeg-more-h264-slices.patch" "${FFMPEG_PORT}/ffmpeg-more-h264-slices.patch")
+  file(READ "${FFMPEG_PORT}/portfile.cmake" FFMPEG_RECIPE)
+  string(REPLACE "    PATCHES\n" "    PATCHES\n        ffmpeg-more-h264-slices.patch\n" FFMPEG_PATCHED "${FFMPEG_RECIPE}")
+  if(FFMPEG_PATCHED STREQUAL FFMPEG_RECIPE)
+    message(FATAL_ERROR "The FFmpeg recipe changed, so the slice patch could not be added.")
+  endif()
+  file(WRITE "${FFMPEG_PORT}/portfile.cmake" "${FFMPEG_PATCHED}")
+  set(VCPKG_OVERLAY_PORTS "${CMAKE_BINARY_DIR}/ports")
+endif()
 project(chiaki_xbox VERSION 1.10.1 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)

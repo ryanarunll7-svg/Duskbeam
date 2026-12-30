@@ -37,7 +37,7 @@ bool Stream::start(const Config &config, Renderer &renderer, ChiakiLog *log, std
 	rumble_left = 0; rumble_right = 0;
 	keyboard_opened = false; keyboard_closed = false;
 	mbps = 0; loss_percent = 0; shown_fps = 0; dropped = 0;
-	described = false; frames_shown = 0; reports = 0; loss_sum = 0; loss_samples = 0;
+	described = false; most_slices = 0; frames_shown = 0; reports = 0; loss_sum = 0; loss_samples = 0;
 	stats_at = loss_at = std::chrono::steady_clock::now();
 	ffmpeg_log_target = log;
 	av_log_set_callback(ffmpeg_log);
@@ -81,7 +81,7 @@ bool Stream::start(const Config &config, Renderer &renderer, ChiakiLog *log, std
 	if(err == CHIAKI_ERR_SUCCESS)
 	{
 		chiaki_session_set_event_cb(&session, on_event, this);
-		chiaki_session_set_video_sample_cb(&session, chiaki_ffmpeg_decoder_video_sample_cb, &decoder);
+		chiaki_session_set_video_sample_cb(&session, on_sample, this);
 		ChiakiAudioSink sink;
 		chiaki_opus_decoder_get_sink(&opus, &sink);
 		chiaki_session_set_audio_sink(&session, &sink);
@@ -229,6 +229,28 @@ void Stream::on_event(ChiakiEvent *event, void *user)
 		default:
 			break;
 	}
+}
+
+// Decoders have a limit on slices per picture, and going over it leaves the bottom green. Log the highest number seen.
+bool Stream::on_sample(uint8_t *buf, size_t size, int32_t frames_lost, bool recovered, void *user)
+{
+	auto *self = static_cast<Stream *>(user);
+	const bool h264 = self->decoder.av_codec->id == AV_CODEC_ID_H264;
+	int slices = 0;
+	for(size_t i = 2; i + 1 < size; i++)
+	{
+		if(buf[i] > 1) { i += 2; continue; } // no start code can end in the next two bytes
+		if(buf[i] != 1 || buf[i - 1] || buf[i - 2])
+			continue;
+		const int type = h264 ? buf[i + 1] & 31 : buf[i + 1] >> 1 & 63;
+		slices += h264 ? type == 1 || type == 5 : type < 32;
+	}
+	if(slices > self->most_slices)
+	{
+		self->most_slices = slices;
+		CHIAKI_LOGI(self->decoder.log, "Most slices in one picture so far: %d (%d KB)", slices, int(size / 1024));
+	}
+	return chiaki_ffmpeg_decoder_video_sample_cb(buf, size, frames_lost, recovered, &self->decoder);
 }
 
 void Stream::on_frame(ChiakiFfmpegDecoder *, void *user) { static_cast<Stream *>(user)->frame_ready = true; }

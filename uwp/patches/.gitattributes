@@ -1,0 +1,2 @@
+# git apply needs these to keep their line endings
+*.patch -text
