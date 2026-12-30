@@ -20,7 +20,6 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
 
   xbox-package:
-    needs: portable-tests
     # windows-2022 has Visual Studio 2022 with the UWP C++ workload
     runs-on: windows-2022
     timeout-minutes: 180

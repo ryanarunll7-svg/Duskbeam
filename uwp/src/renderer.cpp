@@ -41,10 +41,12 @@ void Renderer::init(::IUnknown *core_window, unsigned w, unsigned h)
 {
 	width = w;
 	height = h;
-	const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
+	// Xbox gives "App" type packages only level 10; "Game" type gets 11.
+	const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
+			D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
 	check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
 			D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-			levels, 2, D3D11_SDK_VERSION, device.put(), nullptr, context.put()));
+			levels, ARRAYSIZE(levels), D3D11_SDK_VERSION, device.put(), nullptr, context.put()));
 	// decode and render happen on different threads
 	device.as<ID3D11Multithread>()->SetMultithreadProtected(TRUE);
 
@@ -84,8 +86,8 @@ void Renderer::init(::IUnknown *core_window, unsigned w, unsigned h)
 	check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
 			reinterpret_cast<::IUnknown **>(dwrite.put_void())));
 
-	auto v = compile("vs_main", "vs_5_0");
-	auto p = compile("ps_main", "ps_5_0");
+	auto v = compile("vs_main", "vs_4_0");
+	auto p = compile("ps_main", "ps_4_0");
 	check_hresult(device->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, vs.put()));
 	check_hresult(device->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(), nullptr, ps.put()));
 	D3D11_SAMPLER_DESC sd = {};
