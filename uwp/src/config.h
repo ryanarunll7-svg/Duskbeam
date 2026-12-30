@@ -17,6 +17,10 @@ struct Config
 	bool rest_on_quit = false;
 	bool show_stats = false; // stream statistics overlay
 
+	bool hevc_available = true; // not saved: false when this Xbox has no HEVC decoder, such as the original Xbox One
+
+	bool can_choose_hevc() const { return hevc_available && !ps4; }
+	bool use_hevc() const { return hevc && can_choose_hevc(); }
 	bool registered() const;
 	std::string serialize() const;
 	static Config parse(const std::string &text);

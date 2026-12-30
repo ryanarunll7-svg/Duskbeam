@@ -6,11 +6,11 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $work = "C:\ChiakiBuild"
-$repo = "https://github.com/ryanarunll7-svg/Chiaki-Xbox.git"
-$out  = Join-Path ([Environment]::GetFolderPath("Desktop")) "ChiakiXbox"
+$repo = "https://github.com/ryanarunll7-svg/Duskbeam.git"
+$out  = Join-Path ([Environment]::GetFolderPath("Desktop")) "Duskbeam"
 $log  = Join-Path $out "build-log.txt"
 New-Item -ItemType Directory -Force $work, $out | Out-Null
-Set-Content $log "Chiaki Xbox build $(Get-Date -Format s)"
+Set-Content $log "Duskbeam build $(Get-Date -Format s)"
 
 function Say($text) {
   Write-Host "`n=== $text" -ForegroundColor Cyan
@@ -142,7 +142,7 @@ try {
   Run "powershell.exe" @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$src\uwp\package.ps1",
     "-BuildDir", $build, "-OutDir", $out, "-Version", $version)
 
-  Say "SUCCESS. The Xbox package is in the ChiakiXbox folder on the desktop."
+  Say "SUCCESS. The Xbox package is in the Duskbeam folder on the desktop."
 }
 catch {
   Say "STOPPED: $($_.Exception.Message)"
@@ -152,6 +152,6 @@ catch {
       Add-Content $log "`n--- $($_.FullName)"
       Get-Content $_.FullName -Tail 80 | Add-Content $log
     }
-  Write-Host "`nSend the file build-log.txt from the ChiakiXbox folder on the desktop to Claude." -ForegroundColor Yellow
+  Write-Host "`nThe reason is at the end of build-log.txt in the Duskbeam folder on the desktop." -ForegroundColor Yellow
 }
 Invoke-Item $out

@@ -98,6 +98,14 @@ AVBufferRef *Renderer::create_hw_device() const
 	return ref;
 }
 
+bool Renderer::can_decode_hevc() const
+{
+	const auto video_device = device.try_as<ID3D11VideoDevice>();
+	BOOL supported = FALSE;
+	return video_device && SUCCEEDED(video_device->CheckVideoDecoderFormat(&D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, DXGI_FORMAT_NV12, &supported))
+			&& supported;
+}
+
 void Renderer::lock() { if(lock_fn) lock_fn(lock_ctx); }
 void Renderer::unlock() { if(unlock_fn) unlock_fn(lock_ctx); }
 

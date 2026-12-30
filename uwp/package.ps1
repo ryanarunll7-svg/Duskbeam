@@ -1,4 +1,4 @@
-# Packs the built exe and DLLs into a signed .msix for Xbox Developer Mode sideloading.
+# Packs the built exe and everything it needs into one signed .msix for Xbox Developer Mode.
 param(
   [Parameter(Mandatory)][string]$BuildDir,
   [Parameter(Mandatory)][string]$OutDir,
@@ -17,6 +17,20 @@ New-Item -ItemType Directory -Force "$layout\Assets", $OutDir | Out-Null
 Copy-Item "$BuildDir\Release\ChiakiXbox.exe" $layout
 Copy-Item "$BuildDir\vcpkg_installed\x64-uwp\bin\*.dll" $layout
 Copy-Item "$PSScriptRoot\assets\*.png" "$layout\Assets"
+
+# The app carries the Microsoft C++ runtime itself, so there is no second file to install.
+$vclibs = "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs\14.0\Appx\Retail\x64\Microsoft.VCLibs.x64.14.00.appx"
+if (-not (Test-Path $vclibs)) { throw "Microsoft C++ runtime not found: $vclibs" }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$runtime = [IO.Compression.ZipFile]::OpenRead($vclibs)
+try {
+  foreach ($name in "msvcp140_app.dll", "vcruntime140_app.dll", "vcruntime140_1_app.dll") {
+    $entry = $runtime.GetEntry($name)
+    if (-not $entry) { throw "$name is missing from $vclibs" }
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$layout\$name", $true)
+  }
+} finally { $runtime.Dispose() }
+
 (Get-Content "$PSScriptRoot\Package.appxmanifest" -Raw).Replace("@VERSION@", $Version) |
   Set-Content "$layout\AppxManifest.xml" -Encoding utf8
 
@@ -41,8 +55,3 @@ $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=ChiakiXbox" -KeyUsag
   -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
 & "$($bin.FullName)\x64\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $msix
 if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
-Export-Certificate -Cert $cert -FilePath (Join-Path $OutDir "ChiakiXbox.cer") | Out-Null
-
-$vclibs = "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs\14.0\Appx\Retail\x64\Microsoft.VCLibs.x64.14.00.appx"
-if (-not (Test-Path $vclibs)) { throw "VCLibs dependency package not found: $vclibs" }
-Copy-Item $vclibs $OutDir

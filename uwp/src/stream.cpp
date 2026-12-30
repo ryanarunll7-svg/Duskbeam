@@ -42,7 +42,7 @@ bool Stream::start(const Config &config, Renderer &renderer, ChiakiLog *log, std
 	ffmpeg_log_target = log;
 	av_log_set_callback(ffmpeg_log);
 
-	const ChiakiCodec codec = config.hevc && !config.ps4 ? CHIAKI_CODEC_H265 : CHIAKI_CODEC_H264;
+	const ChiakiCodec codec = config.use_hevc() ? CHIAKI_CODEC_H265 : CHIAKI_CODEC_H264;
 	AVBufferRef *hw = renderer.create_hw_device();
 	if(!hw)
 	{

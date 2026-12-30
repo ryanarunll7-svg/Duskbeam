@@ -35,8 +35,8 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           path: C:\vcpkg-cache
-          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json', 'uwp/triplets/*') }}-${{ github.run_id }}
-          restore-keys: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json', 'uwp/triplets/*') }}-
+          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json', 'uwp/triplets/*', 'uwp/patches/*') }}-${{ github.run_id }}
+          restore-keys: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json', 'uwp/triplets/*', 'uwp/patches/*') }}-
       - name: Set up vcpkg at the pinned baseline
         shell: pwsh
         run: |
@@ -69,24 +69,41 @@ jobs:
         if: always()
         with:
           path: C:\vcpkg-cache
-          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json', 'uwp/triplets/*') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json', 'uwp/triplets/*', 'uwp/patches/*') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # ClangCL: upstream C code uses variable-length arrays, which MSVC cl.exe rejects.
       - name: Compile
         run: cmake --build build --config Release --parallel
       - name: Package and sign
         shell: pwsh
-        run: ./uwp/package.ps1 -BuildDir build -OutDir dist -Version "1.10.${{ github.run_number }}.0"
+        run: |
+          # Same numbering as build-windows.ps1, so a newer build always installs over an older one.
+          $now = (Get-Date).ToUniversalTime()
+          $version = "1.10.$([int]($now - [datetime]'2026-01-01').TotalDays).$($now.Hour * 60 + $now.Minute)"
+          ./uwp/package.ps1 -BuildDir build -OutDir dist -Version $version
       - uses: actions/upload-artifact@v7
         with:
-          name: ChiakiXbox-package
+          name: Duskbeam
           path: dist/*
           if-no-files-found: error
-      - name: Keep dependency logs on failure
+      - name: Collect logs on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          # Artifacts must share one parent folder, and the libraries are built outside the workspace.
+          New-Item -ItemType Directory -Force logs | Out-Null
+          Copy-Item build/vcpkg-manifest-install.log logs -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:VCPKG_DIR/buildtrees/*/*.log" -ErrorAction SilentlyContinue |
+            ForEach-Object { Copy-Item $_ "logs/$($_.Directory.Name)-$($_.Name)" }
+          # Show the most likely reason on the run's summary page.
+          $newest = Get-ChildItem logs/*.log | Sort-Object LastWriteTime -Descending | Select-Object -First 3
+          foreach ($file in $newest) {
+            $text = (Get-Content $file -Tail 25) -join "%0A"
+            "::error title=$($file.Name)::$text"
+          }
+      - name: Keep logs on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: build-logs
-          path: |
-            build/vcpkg-manifest-install.log
-            ${{ env.VCPKG_DIR }}/buildtrees/**/*.log
+          path: logs
           if-no-files-found: ignore

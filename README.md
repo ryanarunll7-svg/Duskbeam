@@ -2,54 +2,41 @@
 
 # Duskbeam
 
-Play your PS5 or PS4 on an Xbox Series S in Developer Mode. Duskbeam is an unofficial, experimental app built on the
-[chiaki-ng](https://github.com/streetpea/chiaki-ng) protocol library. It is not affiliated with or endorsed by Sony,
-Microsoft or the chiaki-ng project.
-**Home network only, PS5 or PS4. It builds on Windows 10 and has been used on an Xbox Series S with a PS5.**
+Play your PS5 or PS4 on your Xbox, over your home network. Duskbeam works on Xbox consoles from the Xbox One onwards:
+Xbox One, One S, One X, Series S and Series X. The Xbox must be in **Developer Mode**.
 
-## 1a. Build it on a Windows 10/11 PC
+Duskbeam is an unofficial, experimental app built on the [chiaki-ng](https://github.com/streetpea/chiaki-ng) protocol
+library. It is not affiliated with or endorsed by Sony, Microsoft or the chiaki-ng project.
 
-Download `BUILD-ON-WINDOWS.cmd` and double-click it. It needs 64-bit Windows and about 40 GB free on C:, installs
-Microsoft's free Visual Studio 2022 Build Tools, and keeps everything else in `C:\ChiakiBuild`.
-The finished package appears in a `ChiakiXbox` folder on the desktop. Run the same file again to retry or update.
+It has been tested on an Xbox Series S with a PS5. Reports from other Xbox models and from PS4 owners are welcome.
 
-## 1b. Or build it with GitHub Actions
+## Install
 
+You need one file, and it contains everything the app uses.
 
-1. Create an empty repository on github.com (private is fine).
-2. In Terminal, inside this folder:
+1. Download `Duskbeam_….msix` from [Releases](https://github.com/ryanarunll7-svg/Duskbeam/releases). If there is no
+   release yet, see [Build it yourself](#build-it-yourself).
+2. Put the Xbox in Developer Mode by following
+   [Microsoft's steps](https://learn.microsoft.com/windows/uwp/xbox-apps/devkit-activation).
+3. In Dev Home on the Xbox, turn on remote access and set a username and password. Open the address it shows
+   (`https://<xbox-ip>:11443`) in a browser on your computer. The browser warns about the certificate because the page
+   comes from your own Xbox.
+4. Choose **Add**, drag the `.msix` onto the page, then choose **Next** and **Start**. If it asks for dependencies, there are none.
+5. In Dev Home, highlight Duskbeam, press View, and set its **type to Game**. The default "App" type gets fewer
+   resources and may not play 1080p at 60 fps.
 
-       git init -b main && git add . && git commit -m "Xbox port"
-       git remote add origin https://github.com/YOUR_NAME/YOUR_REPO.git
-       git push -u origin main
+To update, install the newer file the same way without removing the old one. Your pairing and settings stay.
 
-   Use git rather than browser drag-and-drop: Finder hides the `.github` folder.
-   If the push is rejected for the workflow file, your token needs the `workflow` scope.
-3. Open the repository's **Actions** tab. The push starts "Build Xbox package".
-   The first run compiles FFmpeg and OpenSSL and is slow.
-4. Download the `ChiakiXbox-package` artifact and unzip it.
+## Pair with your console
 
-Private repositories have a limited free allowance of Actions minutes, and Windows minutes use it faster.
+1. On the PS5, turn on Settings > System > Remote Play. For a PS4, first set **Console type** to PS4 in Duskbeam's settings.
+2. Get your PSN account ID (12 characters). On a computer with Python and the `requests` package, run
+   `scripts/psn-account-id.py` from this repository. It asks you to sign in to Sony in your own browser.
+3. The large button on Duskbeam's home screen leads through the rest: **Search**, **Enter ID**, then **Enter PIN**.
+   The PIN comes from Remote Play > Pair Device on the PS5, or Settings > Remote Play Connection Settings > Add Device on a PS4.
+4. Choose **Connect**.
 
-## 2. Install it
-
-1. Put the Series S in Developer Mode (needs a Microsoft developer account; follow Microsoft's activation steps).
-2. In Dev Home, enable remote access, set a username and password, and open the shown `https://<xbox-ip>:11443`
-   address in a browser on the Mac (accept the certificate warning for your own console).
-3. **Add** an app: choose the `Duskbeam_….msix`, then add `Microsoft.VCLibs.x64.14.00.appx` as its dependency.
-4. In Dev Home, highlight the app, press View, and set its **type to Game**. The default "App" type gets
-   fewer resources and may not decode 1080p60.
-
-## 3. Pair with the PS5
-
-1. PS5: Settings > System > Remote Play, turn it on.
-2. Get your PSN account ID (base64, 12 characters) on the Mac with `scripts/psn-account-id.py`
-   from the original chiaki-ng source (needs `python3` and `requests`; it asks you to sign in to Sony).
-3. In the app, the large button on the home screen leads through the setup: **Search**, **Enter ID**, then on the PS5
-   choose Remote Play > Pair Device and use **Enter PIN** in the app for the 8-digit PIN.
-4. **Connect**.
-
-A USB keyboard works in the text fields. You can also create `chiaki.ini` on the Mac and upload it with the
+A USB keyboard works in the text fields. You can also create `chiaki.ini` on a computer and upload it with the
 Device Portal file explorer to this app's `LocalState` folder:
 
     host=192.168.1.20
@@ -79,15 +66,25 @@ adaptive triggers and DualSense haptics, software video decoding.
 ## Settings
 
 Resolution (360p to 1080p), frame rate, video format, bitrate, stream statistics, rest mode on disconnect and console
-type (PS5/PS4). The app can also type into the console's own on-screen keyboard. For a PS4, set Console type to PS4
-before pairing and use
-Settings > Remote Play Connection Settings > Add Device on the console.
+type (PS5/PS4). The app can also type into the console's own on-screen keyboard.
+
+**HEVC** is the default for PS5 and gives the better picture. A PS4 only sends H.264, and the original Xbox One cannot
+decode HEVC, so Duskbeam uses H.264 in both cases.
 
 ## If it is unstable
 
 Turn on **Stream statistics** in Settings and try 720p with automatic bitrate first, then raise one setting at a time.
 On Wi-Fi, use the 5 GHz band for both consoles. When data is lost, the picture holds for a moment and then recovers;
 if that happens often, lower the bitrate. A wired connection for either console helps.
+
+## Build it yourself
+
+**On a Windows 10/11 PC:** download `BUILD-ON-WINDOWS.cmd` and double-click it. It needs 64-bit Windows and about 40 GB
+free on C:, installs Microsoft's free Visual Studio 2022 Build Tools, and keeps everything else in `C:\ChiakiBuild`.
+The finished package appears in a `Duskbeam` folder on the desktop. Run the same file again to retry or update.
+
+**On GitHub:** fork this repository, open the fork's **Actions** tab, choose **Build Xbox package** and **Run workflow**.
+The first run compiles FFmpeg and OpenSSL and is slow. Download the `Duskbeam` artifact and unzip it to get the `.msix`.
 
 ## Licence
 

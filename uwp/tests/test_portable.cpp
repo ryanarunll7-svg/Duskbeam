@@ -17,6 +17,9 @@ int main()
 	c.regist_key = std::string(32, 'a'); c.rp_key = std::string(32, '0');
 	Config d = Config::parse("\xef\xbb\xbf" + c.serialize());
 	CHECK(d.host == c.host && d.resolution == 720 && d.hevc && d.registered());
+	Config old_xbox; old_xbox.hevc_available = false;
+	Config ps4; ps4.ps4 = true;
+	CHECK(Config().use_hevc() && !old_xbox.use_hevc() && !ps4.use_hevc());
 	CHECK(!Config().registered() && Config().hevc && !Config::parse("hevc=0\n").hevc);
 	uint8_t id[8];
 	CHECK(decode_account_id(c.account_id, id) && id[0] == 1 && id[7] == 8);

@@ -188,6 +188,9 @@ private:
 		if(chiaki_lib_init() != CHIAKI_ERR_SUCCESS)
 			status = "Library initialisation failed.";
 		load();
+		config.hevc_available = renderer->can_decode_hevc();
+		if(!config.hevc_available)
+			CHIAKI_LOGI(&log, "This Xbox has no HEVC decoder; using H.264");
 		startup_log::mark("first frame");
 
 		bool started = false;
@@ -402,7 +405,7 @@ private:
 		{
 			case SET_RESOLUTION: config.resolution = neighbour(resolutions, config.resolution, step); break;
 			case SET_FPS: config.fps = config.fps == 60 ? 30 : 60; break;
-			case SET_CODEC: if(!config.ps4) config.hevc = !config.hevc; break;
+			case SET_CODEC: if(config.can_choose_hevc()) config.hevc = !config.hevc; break;
 			case SET_BITRATE: config.bitrate = neighbour(rates, config.bitrate, step); break;
 			case SET_STATS: config.show_stats = !config.show_stats; break;
 			case SET_REST: config.rest_on_quit = !config.rest_on_quit; break;

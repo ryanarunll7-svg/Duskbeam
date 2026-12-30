@@ -18,6 +18,7 @@ public:
 	void init(::IUnknown *core_window, unsigned width, unsigned height);
 	// New reference for the FFmpeg decoder, sharing this D3D11 device. Null on failure.
 	AVBufferRef *create_hw_device() const;
+	bool can_decode_hevc() const;
 	void set_video_frame(AVFrame *frame);
 	void clear_video() { video_width = video_height = 0; }
 	bool has_video() const { return video_width != 0; }
