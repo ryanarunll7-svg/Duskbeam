@@ -35,8 +35,8 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           path: C:\vcpkg-cache
-          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json') }}-${{ github.run_id }}
-          restore-keys: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json') }}-
+          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json', 'uwp/triplets/*') }}-${{ github.run_id }}
+          restore-keys: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json', 'uwp/triplets/*') }}-
       - name: Set up vcpkg at the pinned baseline
         shell: pwsh
         run: |
@@ -48,7 +48,18 @@ jobs:
       - name: Configure (downloads and builds OpenSSL, Opus, FFmpeg)
         shell: pwsh
         run: |
-          cmake -S uwp -B build -G "Visual Studio 17 2022" -A x64 -T ClangCL `
+          # Visual Studio has no ClangCL toolset for UWP projects, so call Clang through Ninja.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 uwp >nul 2>nul & set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              Set-Item "env:$($Matches[1])" $Matches[2]
+              # the Compile step needs these too
+              if ($Matches[1] -in 'INCLUDE', 'LIB', 'LIBPATH', 'PATH') { "$($Matches[1])=$($Matches[2])" >> $env:GITHUB_ENV }
+            }
+          }
+          $clang = "$vs\VC\Tools\Llvm\x64\bin\clang-cl.exe"
+          cmake -S uwp -B build -G "Ninja Multi-Config" `
+            -DCMAKE_C_COMPILER="$clang" -DCMAKE_CXX_COMPILER="$clang" `
             -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION="10.0.26100.0" `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_DIR\scripts\buildsystems\vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-uwp `
@@ -58,7 +69,7 @@ jobs:
         if: always()
         with:
           path: C:\vcpkg-cache
-          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vcpkg-x64-uwp-${{ hashFiles('uwp/vcpkg.json', 'uwp/triplets/*') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # ClangCL: upstream C code uses variable-length arrays, which MSVC cl.exe rejects.
       - name: Compile
         run: cmake --build build --config Release --parallel

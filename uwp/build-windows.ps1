@@ -118,9 +118,16 @@ try {
   $env:VCPKG_MAX_CONCURRENCY = "$jobs"
 
   Say "Building the video, audio and security libraries (the slow part, first time only)"
+  # Load the UWP compiler environment. Visual Studio's own project type has no Clang for UWP, so Ninja is used.
+  cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 uwp >nul 2>nul & set" | ForEach-Object {
+    if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] }
+  }
+  $clang = "$vs\VC\Tools\Llvm\x64\bin\clang-cl.exe"
+  $ninja = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
   $build = "$work\build"
   if (Test-Path $build) { Remove-Item $build -Recurse -Force }
-  Run $cmake @("-S", "$src\uwp", "-B", $build, "-G", "Visual Studio 17 2022", "-A", "x64", "-T", "ClangCL",
+  Run $cmake @("-S", "$src\uwp", "-B", $build, "-G", "Ninja Multi-Config",
+    "-DCMAKE_MAKE_PROGRAM=$ninja", "-DCMAKE_C_COMPILER=$clang", "-DCMAKE_CXX_COMPILER=$clang",
     "-DCMAKE_SYSTEM_NAME=WindowsStore", "-DCMAKE_SYSTEM_VERSION=10.0.26100.0",
     "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake",
     "-DVCPKG_TARGET_TRIPLET=x64-uwp", "-DPython3_EXECUTABLE=$python")

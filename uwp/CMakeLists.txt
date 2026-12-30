@@ -1,4 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
+# Must be set before project(), where vcpkg installs the libraries.
+set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/triplets")
 project(chiaki_xbox VERSION 1.10.1 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
@@ -9,6 +11,12 @@ set(LIB "${ROOT}/lib")
 set(TP "${ROOT}/third-party")
 set(GEN "${CMAKE_CURRENT_BINARY_DIR}/gen")
 file(MAKE_DIRECTORY "${GEN}/chiaki")
+
+if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
+  # Visual Studio has no ClangCL toolset for UWP, so Ninja is used and these are not added for us.
+  add_compile_definitions(WINAPI_FAMILY=WINAPI_FAMILY_APP _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
+  add_link_options(/APPCONTAINER)
+endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(OpenSSL REQUIRED)
@@ -81,10 +89,22 @@ target_link_libraries(app_logic PUBLIC chiaki_core)
 target_include_directories(app_logic PUBLIC src)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
-  add_executable(ChiakiXbox WIN32 src/app.cpp src/renderer.cpp src/audio.cpp src/stream.cpp)
-  # The workflow packages the .exe itself with makeappx.
-  set_target_properties(ChiakiXbox PROPERTIES VS_GLOBAL_AppxPackage "false")
-  target_link_libraries(ChiakiXbox PRIVATE app_logic windowsapp d3d11 dxgi d2d1 dwrite d3dcompiler xaudio2)
+  # Shaders are compiled here, so the app does not depend on D3DCompiler_47.dll being on the console.
+  find_program(FXC fxc REQUIRED)
+  foreach(shader vs_main:vs_4_0 ps_main:ps_4_0)
+    string(REPLACE ":" ";" shader "${shader}")
+    list(GET shader 0 entry)
+    list(GET shader 1 profile)
+    add_custom_command(
+      OUTPUT "${GEN}/${entry}.h"
+      COMMAND "${FXC}" /nologo /O3 /T ${profile} /E ${entry} /Vn ${entry}_code /Fh "${GEN}/${entry}.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders.hlsl"
+      DEPENDS src/shaders.hlsl
+      VERBATIM)
+  endforeach()
+  add_executable(ChiakiXbox WIN32 src/app.cpp src/renderer.cpp src/audio.cpp src/stream.cpp
+    "${GEN}/vs_main.h" "${GEN}/ps_main.h")
+  target_link_libraries(ChiakiXbox PRIVATE app_logic windowsapp d3d11 dxgi d2d1 dwrite xaudio2)
   target_compile_options(ChiakiXbox PRIVATE /EHsc /bigobj)
 else()
   enable_testing()

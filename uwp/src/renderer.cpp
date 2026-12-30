@@ -1,5 +1,6 @@
 #include "renderer.h"
-#include <d3dcompiler.h>
+#include "vs_main.h" // generated from shaders.hlsl
+#include "ps_main.h"
 #include <algorithm>
 
 extern "C" {
@@ -7,35 +8,6 @@ extern "C" {
 }
 
 using winrt::check_hresult;
-
-static const char shader_source[] = R"(
-struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
-V vs_main(uint id : SV_VertexID)
-{
-	V o;
-	o.uv = float2((id << 1) & 2, id & 2);
-	o.pos = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
-	return o;
-}
-Texture2D<float> luma : register(t0);
-Texture2D<float2> chroma : register(t1);
-SamplerState smp : register(s0);
-float4 ps_main(V i) : SV_Target
-{
-	// BT.709, limited range
-	float y = 1.1644 * (luma.Sample(smp, i.uv) - 0.0627);
-	float2 c = chroma.Sample(smp, i.uv) - 0.5019;
-	return float4(y + 1.7927 * c.y, y - 0.2132 * c.x - 0.5329 * c.y, y + 2.1124 * c.x, 1);
-}
-)";
-
-static winrt::com_ptr<ID3DBlob> compile(const char *entry, const char *profile)
-{
-	winrt::com_ptr<ID3DBlob> code, errors;
-	check_hresult(D3DCompile(shader_source, sizeof(shader_source) - 1, nullptr, nullptr, nullptr,
-			entry, profile, 0, 0, code.put(), errors.put()));
-	return code;
-}
 
 void Renderer::init(::IUnknown *core_window, unsigned w, unsigned h)
 {
@@ -86,10 +58,8 @@ void Renderer::init(::IUnknown *core_window, unsigned w, unsigned h)
 	check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
 			reinterpret_cast<::IUnknown **>(dwrite.put_void())));
 
-	auto v = compile("vs_main", "vs_4_0");
-	auto p = compile("ps_main", "ps_4_0");
-	check_hresult(device->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, vs.put()));
-	check_hresult(device->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(), nullptr, ps.put()));
+	check_hresult(device->CreateVertexShader(vs_main_code, sizeof(vs_main_code), nullptr, vs.put()));
+	check_hresult(device->CreatePixelShader(ps_main_code, sizeof(ps_main_code), nullptr, ps.put()));
 	D3D11_SAMPLER_DESC sd = {};
 	sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
 	sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
