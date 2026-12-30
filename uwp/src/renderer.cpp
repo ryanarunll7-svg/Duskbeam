@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "startup_log.h"
 #include "vs_main.h" // generated from shaders.hlsl
 #include "ps_main.h"
 #include <algorithm>
@@ -13,12 +14,14 @@ void Renderer::init(::IUnknown *core_window, unsigned w, unsigned h)
 {
 	width = w;
 	height = h;
+	startup_log::mark("  Direct3D device");
 	// Xbox gives "App" type packages only level 10; "Game" type gets 11.
 	const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
 			D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
 	check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
 			D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
 			levels, ARRAYSIZE(levels), D3D11_SDK_VERSION, device.put(), nullptr, context.put()));
+	startup_log::mark(("  feature level " + std::to_string(device->GetFeatureLevel() >> 8)).c_str());
 	// decode and render happen on different threads
 	device.as<ID3D11Multithread>()->SetMultithreadProtected(TRUE);
 
@@ -36,12 +39,14 @@ void Renderer::init(::IUnknown *core_window, unsigned w, unsigned h)
 	desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 	desc.BufferCount = 2;
 	desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+	startup_log::mark("  swap chain");
 	check_hresult(factory->CreateSwapChainForCoreWindow(device.get(), core_window, &desc, nullptr, swapchain.put()));
 
 	winrt::com_ptr<ID3D11Texture2D> back;
 	check_hresult(swapchain->GetBuffer(0, __uuidof(ID3D11Texture2D), back.put_void()));
 	check_hresult(device->CreateRenderTargetView(back.get(), nullptr, target.put()));
 
+	startup_log::mark("  Direct2D");
 	winrt::com_ptr<ID2D1Factory1> d2d_factory;
 	check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1),
 			nullptr, d2d_factory.put_void()));
@@ -55,9 +60,11 @@ void Renderer::init(::IUnknown *core_window, unsigned w, unsigned h)
 	props.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
 	check_hresult(d2d->CreateBitmapFromDxgiSurface(surface.get(), &props, d2d_target.put()));
 	d2d->SetTarget(d2d_target.get());
+	startup_log::mark("  DirectWrite");
 	check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
 			reinterpret_cast<::IUnknown **>(dwrite.put_void())));
 
+	startup_log::mark("  shaders");
 	check_hresult(device->CreateVertexShader(vs_main_code, sizeof(vs_main_code), nullptr, vs.put()));
 	check_hresult(device->CreatePixelShader(ps_main_code, sizeof(ps_main_code), nullptr, ps.put()));
 	D3D11_SAMPLER_DESC sd = {};

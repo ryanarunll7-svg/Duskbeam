@@ -14,7 +14,9 @@ file(MAKE_DIRECTORY "${GEN}/chiaki")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
   # Visual Studio has no ClangCL toolset for UWP, so Ninja is used and these are not added for us.
-  add_compile_definitions(WINAPI_FAMILY=WINAPI_FAMILY_APP _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
+  add_compile_definitions(WINAPI_FAMILY=WINAPI_FAMILY_APP _WIN32_WINNT=0x0A00 UNICODE _UNICODE
+    # The SDK's VCLibs package is older than the compiler. Without this, the first std::mutex lock crashes.
+    _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
   add_link_options(/APPCONTAINER)
 endif()
 

@@ -1,5 +1,6 @@
 #include "stream.h"
 #include "input.h"
+#include "startup_log.h"
 
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Activation.h>
@@ -102,6 +103,7 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView>
 
 	void Initialize(CoreApplicationView const &view)
 	{
+		startup_log::mark("Initialize");
 		view.Activated([](CoreApplicationView const &, IActivatedEventArgs const &) { CoreWindow::GetForCurrentThread().Activate(); });
 		CoreApplication::Suspending([this](auto &&, SuspendingEventArgs const &args)
 		{
@@ -115,6 +117,7 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView>
 
 	void SetWindow(CoreWindow const &window)
 	{
+		startup_log::mark("SetWindow");
 		window.VisibilityChanged([this](auto &&, VisibilityChangedEventArgs const &args) { visible = args.Visible(); });
 		window.Closed([this](auto &&, auto &&) { closed = true; });
 		window.CharacterReceived([this](auto &&, CharacterReceivedEventArgs const &args) { typed(args.KeyCode()); });
@@ -125,7 +128,10 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView>
 	void Load(hstring const &) {}
 	void Uninitialize() {}
 
-	void Run()
+	void Run() { startup_log::phase("Run", [this] { run(); }); }
+
+private:
+	void run()
 	{
 		CoreWindow window = CoreWindow::GetForCurrentThread();
 		window.Activate();
@@ -140,15 +146,19 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView>
 			renderer = std::make_unique<Renderer>();
 			renderer->init(static_cast<::IUnknown *>(winrt::get_unknown(window)), width, height);
 		};
-		create_renderer();
+		startup_log::mark(("window " + std::to_string(width) + "x" + std::to_string(height)).c_str());
+		startup_log::phase("create renderer", create_renderer);
 
+		startup_log::mark("open settings and log");
 		folder = std::filesystem::path(Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
 		log_file.open(folder / "chiaki-xbox.log", std::ios::trunc);
 		chiaki_log_init(&log, CHIAKI_LOG_ALL & ~(CHIAKI_LOG_VERBOSE | CHIAKI_LOG_DEBUG), write_log, this);
 		if(chiaki_lib_init() != CHIAKI_ERR_SUCCESS)
 			status = "Library initialisation failed.";
 		load();
+		startup_log::mark("first frame");
 
+		bool started = false;
 		while(!closed)
 		{
 			window.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
@@ -156,10 +166,15 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView>
 			{
 				frame();
 				failures = 0;
+				if(!started) { startup_log::mark("running"); started = true; }
 			}
 			catch(winrt::hresult_error const &e)
 			{
-				write_log(CHIAKI_LOG_ERROR, winrt::to_string(e.message()).c_str(), this);
+				char code[16];
+				snprintf(code, sizeof(code), "0x%08X ", static_cast<unsigned>(e.code().value));
+				const std::string error = code + winrt::to_string(e.message());
+				startup_log::mark(("frame failed: " + error).c_str());
+				write_log(CHIAKI_LOG_ERROR, error.c_str(), this);
 				if(++failures > 3)
 					throw; // not recoverable; let Windows close the app
 				leave_stream("Graphics error. The stream was stopped.");
@@ -170,7 +185,6 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView>
 		console.cancel();
 	}
 
-private:
 	static void write_log(ChiakiLogLevel level, const char *message, void *user)
 	{
 		auto *self = static_cast<App *>(user);
@@ -311,7 +325,7 @@ private:
 				mapper.reset();
 				if(!stream.start(config, *renderer, &log, error))
 					status = error;
-				else if(!keep_awake_held) { keep_awake.RequestActive(); keep_awake_held = true; }
+				else if(!keep_awake_held) { if(!keep_awake) keep_awake = {}; keep_awake.RequestActive(); keep_awake_held = true; }
 				break;
 			}
 			case ITEM_FIND:
@@ -475,7 +489,7 @@ private:
 	std::ofstream log_file;
 	std::mutex log_mutex;
 	std::string status = "Start with: Find console, set Account ID, then Register.";
-	Windows::System::Display::DisplayRequest keep_awake;
+	Windows::System::Display::DisplayRequest keep_awake{ nullptr }; // created on first use, once there is a window
 	bool keep_awake_held = false, closed = false, visible = true, wait_release = false;
 	int failures = 0;
 	uint32_t previous = 0;
@@ -485,6 +499,8 @@ private:
 int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
 	init_apartment();
-	CoreApplication::Run(make<App>());
+	startup_log::open(std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()));
+	startup_log::mark("started, build " __DATE__ " " __TIME__);
+	startup_log::phase("CoreApplication::Run", [] { CoreApplication::Run(make<App>()); });
 	return 0;
 }
